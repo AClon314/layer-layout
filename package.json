@@ -1,0 +1,77 @@
+{
+  "name": "@addonrpc/layer-layout",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "description": "Zero-dependency layer/stack layout model, pure geometry, canvas/move planners, and DOM stage renderer for QuickJS/Node/Bun/Browser.",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./canvas": {
+      "source": "./src/canvas.ts",
+      "types": "./dist/canvas.d.ts",
+      "bun": "./src/canvas.ts",
+      "development": "./src/canvas.ts",
+      "import": "./dist/canvas.js",
+      "default": "./dist/canvas.js"
+    },
+    "./move": {
+      "source": "./src/move.ts",
+      "types": "./dist/move.d.ts",
+      "bun": "./src/move.ts",
+      "development": "./src/move.ts",
+      "import": "./dist/move.js",
+      "default": "./dist/move.js"
+    },
+    "./dom": {
+      "source": "./src/dom/index.ts",
+      "types": "./dist/dom/index.d.ts",
+      "bun": "./src/dom/index.ts",
+      "development": "./src/dom/index.ts",
+      "import": "./dist/dom/index.js",
+      "default": "./dist/dom/index.js"
+    },
+    "./styles": {
+      "source": "./src/dom/styles.ts",
+      "types": "./dist/dom/styles.d.ts",
+      "bun": "./src/dom/styles.ts",
+      "development": "./src/dom/styles.ts",
+      "import": "./dist/dom/styles.js",
+      "default": "./dist/dom/styles.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.check.json",
+    "build": "tsc -p tsconfig.json",
+    "test": "bun test test"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.0",
+    "happy-dom": "^17.4.4",
+    "typescript": "^5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AClon314/layer-layout.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
