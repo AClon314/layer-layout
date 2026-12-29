@@ -4,13 +4,7 @@
  * Renders the Stack/Pane/custom node subset into the
  * `.nl-root > .nl-background + .nl-canvas > .nl-layer` structure.
  */
-import {
-  canvasCameraForRect,
-  canvasFrameForLayer,
-  clampCanvasCamera,
-  type CanvasBounds,
-  type CanvasCamera,
-} from "../canvas.ts";
+import { type CanvasBounds, type CanvasCamera } from "../canvas.ts";
 import {
   computeStageGeometry,
   type StageGeometry,
@@ -18,13 +12,10 @@ import {
 } from "../geometry.ts";
 import {
   isLayerInteractive,
-  isLayerLive,
   isLayerVisible,
   isLayerWindowMaximized,
   isLayerWindowMinimized,
   resolveLayerFollow,
-  resolveLayerOpacity,
-  resolveLayerPointerEvents,
   resolveLayerWindow,
   resolveLayerWorld,
   resolveStackItemFollow,
@@ -50,6 +41,8 @@ import {
   type StackItem,
   type StackNode,
 } from "../types.ts";
+import { createCanvasCameraController } from "./camera.ts";
+import { applyLayerFrameGeometry, applyLayerShellState } from "./layer-shell.ts";
 import {
   ensureStageStyles,
   resolveDensity,
@@ -385,7 +378,6 @@ export function mountStage(
 
   let currentDoc = doc;
   let geometry: StageGeometry = computeStageGeometry(currentDoc, resolveViewport(container, win));
-  let camera: CanvasCamera = { x: 0, y: 0 };
   let destroyed = false;
   let themeMode: ThemeMode = options.theme ?? currentDoc.ui?.theme ?? "auto";
   let runtimeThemeOverride = options.theme !== undefined;
@@ -428,6 +420,17 @@ export function mountStage(
     "data-nl-part": "canvas",
   });
   container.appendChild(canvasSlot);
+  const cameraController = createCanvasCameraController({
+    canvasSlot,
+    container,
+    getViewport: viewport,
+    getCanvasBounds: () => geometry.canvasBounds,
+    getLayer: (layerId) => findLayer(layerId),
+    onCameraChange: () => {
+      if (!destroyed) applyCameraAndPins();
+    },
+    getAnimationConfig: () => ({ enabled: false }),
+  });
   const overlaySlot = createEl(ownerDoc, "div", "nl-stage-overlay", {
     "data-nl-part": "overlay",
   });
@@ -457,20 +460,11 @@ export function mountStage(
 
   const host: StageHost = {
     toWorld(clientX: number, clientY: number) {
-      const rect =
-        typeof (container as { getBoundingClientRect?: () => { left?: number; top?: number } }).getBoundingClientRect === "function"
-          ? container.getBoundingClientRect()
-          : { left: 0, top: 0 };
-      const left = typeof rect.left === "number" && Number.isFinite(rect.left) ? rect.left : 0;
-      const top = typeof rect.top === "number" && Number.isFinite(rect.top) ? rect.top : 0;
-      return {
-        x: clientX - left + camera.x,
-        y: clientY - top + camera.y,
-      };
+      return cameraController.toWorld(clientX, clientY);
     },
     overlayRoot: overlaySlot,
     getCamera() {
-      return { x: camera.x, y: camera.y };
+      return cameraController.getCamera();
     },
     postCommit(fn: () => void) {
       if (destroyed) return;
@@ -1183,67 +1177,29 @@ export function mountStage(
     zIndex: number,
   ): void {
     const el = record.el;
-    const isWindow = resolveLayerWindow(layer) !== null;
-    ensureWindowSkeleton(record, isWindow);
-    el.style.zIndex = String(zIndex + 1);
-    const opacity = resolveLayerOpacity(layer);
-    el.style.opacity = String(opacity);
-    el.dataset.layerOpacity = String(opacity);
-    const pointerEvents = resolveLayerPointerEvents(layer);
-    el.dataset.layerPointerEvents = pointerEvents;
-    const follow = resolveLayerFollow(layer);
-    el.dataset.layerFollow = follow ? "true" : "false";
-    el.classList.toggle("is-layer-pinned", !follow);
-    const world = resolveLayerWorld(layer);
-    if (world.x !== 0) el.dataset.layerWorldX = String(world.x);
-    else delete el.dataset.layerWorldX;
-    if (world.y !== 0) el.dataset.layerWorldY = String(world.y);
-    else delete el.dataset.layerWorldY;
-    const visible = isLayerVisible(layer);
     const layerWindow = resolveLayerWindow(layer);
+    ensureWindowSkeleton(record, layerWindow !== null);
     const minimized = isLayerWindowMinimized(layer);
-    if (layer.name !== undefined) {
-      el.dataset.layerName = layer.name;
-      el.setAttribute("aria-label", layer.name);
-    } else {
-      delete el.dataset.layerName;
-      el.removeAttribute("aria-label");
-    }
-    if (layerWindow) {
-      el.classList.add("is-window");
-      el.dataset.layerWindow = "true";
-      el.dataset.windowState = layerWindow.state ?? "normal";
-      if (record.barTitle) record.barTitle.textContent = layer.name ?? layer.id;
-    } else {
-      el.classList.remove("is-window");
-      delete el.dataset.layerWindow;
-      delete el.dataset.windowState;
-    }
-    el.classList.toggle("is-layer-minimized", minimized);
-    if (minimized) el.dataset.layerMinimized = "true";
-    else delete el.dataset.layerMinimized;
-    const root = currentDoc.nodes[layer.rootId];
-    const isGroup = isStackNode(root);
-    el.classList.toggle("is-layer-group", isGroup);
-    if (isGroup) el.dataset.layerGroup = "true";
-    else delete el.dataset.layerGroup;
     const active =
       layer.id === activeId &&
       isLayerVisible(layer) &&
       !minimized &&
       layer.detached !== true;
-    el.classList.toggle("is-active", active);
-    el.classList.toggle("is-layer-hidden", !visible);
-    if (visible) delete el.dataset.layerHidden;
-    else el.dataset.layerHidden = "true";
-    const disabled = !visible || minimized || pointerEvents === "none";
-    el.toggleAttribute("inert", disabled);
-    el.setAttribute("aria-hidden", disabled ? "true" : "false");
+    const root = currentDoc.nodes[layer.rootId];
+    applyLayerShellState(el, layer, {
+      zIndex: zIndex + 1,
+      active,
+      isGroup: isStackNode(root),
+    });
+    if (layerWindow && record.barTitle) {
+      record.barTitle.textContent = layer.name ?? layer.id;
+    }
   }
 
   function layerOrigin(
     layer: Layer,
   ): { x: number; y: number; pinned: boolean; width: number; height: number } {
+    const camera = cameraController.getCamera();
     const vp = geometry.viewport;
     const layerWindow = resolveLayerWindow(layer);
     if (isLayerWindowMaximized(layer)) {
@@ -1260,13 +1216,7 @@ export function mountStage(
   }
 
   function applyLayerFrame(record: LayerRecord, layer: Layer): void {
-    const origin = layerOrigin(layer);
-    record.el.style.left = px(origin.x);
-    record.el.style.top = px(origin.y);
-    record.el.style.width = px(origin.width);
-    record.el.style.height = px(origin.height);
-    record.track.style.width = px(origin.width);
-    record.track.style.height = px(origin.height);
+    applyLayerFrameGeometry(record.el, layerOrigin(layer), record.track);
   }
 
   function syncStackPins(
@@ -1282,6 +1232,7 @@ export function mountStage(
     if (!isStackNode(stack)) return;
     const record = stackRecords.get(stack.id);
     if (!record) return;
+    const camera = cameraController.getCamera();
     for (const item of stack.items) {
       const itemRecord = record.items.get(item.id);
       if (!itemRecord) continue;
@@ -1306,12 +1257,7 @@ export function mountStage(
     }
   }
 
-  function writeCanvasTransform(): void {
-    canvasSlot.style.transform = `translate3d(${round(-camera.x)}px, ${round(-camera.y)}px, 0)`;
-  }
-
   function applyCameraAndPins(): void {
-    writeCanvasTransform();
     for (const [layerId, record] of layerRecords) {
       const layer = findLayer(layerId);
       if (!layer) continue;
@@ -1328,7 +1274,7 @@ export function mountStage(
     if (destroyed) return;
     const vp = viewport();
     geometry = computeStageGeometry(currentDoc, vp, options.nodeSpecs);
-    camera = clampCanvasCamera(camera, geometry.canvasBounds, vp);
+    cameraController.setImmediate(cameraController.getCamera());
     renderedPanes = new Set();
     renderedStacks = new Set();
     renderedCustoms = new Set();
@@ -1369,11 +1315,6 @@ export function mountStage(
       postCommitQueue = [];
       for (const fn of queue) runCleanupSafely(fn);
     }
-  }
-
-  function setCameraInternal(next: CanvasCamera): void {
-    camera = clampCanvasCamera(next, geometry.canvasBounds, viewport());
-    applyCameraAndPins();
   }
 
   function releaseCapture(el: HTMLElement, pointerId: number | undefined): void {
@@ -1461,7 +1402,7 @@ export function mountStage(
         startClientY: e.clientY ?? 0,
         grabEl: container,
         moved: false,
-        value: { startCamera: { x: camera.x, y: camera.y } },
+        value: { startCamera: cameraController.getCamera() },
       };
       container.dataset.canvasPanning = "true";
       try {
@@ -1573,12 +1514,10 @@ export function mountStage(
       prevent(event);
       const dx = (e.clientX ?? 0) - panGesture.startClientX;
       const dy = (e.clientY ?? 0) - panGesture.startClientY;
-      camera = clampCanvasCamera(
-        { x: panGesture.value.startCamera.x - dx, y: panGesture.value.startCamera.y - dy },
-        geometry.canvasBounds,
-        viewport(),
-      );
-      applyCameraAndPins();
+      cameraController.setImmediate({
+        x: panGesture.value.startCamera.x - dx,
+        y: panGesture.value.startCamera.y - dy,
+      });
       return;
     }
     if (dragGesture && pointerMatches(dragGesture, event)) {
@@ -1715,52 +1654,39 @@ export function mountStage(
 
   const controls: StageControls = {
     getCamera() {
-      return { x: camera.x, y: camera.y };
+      return cameraController.getCamera();
     },
-    setCamera(next) {
+    setCamera(next, cameraOptions) {
       if (destroyed) return;
-      setCameraInternal(next);
+      cameraController.animateTo(next, { animate: cameraOptions?.animate === true });
     },
-    panCamera(deltaX, deltaY) {
+    panCamera(deltaX, deltaY, cameraOptions) {
       if (destroyed) return;
-      setCameraInternal({ x: camera.x + deltaX, y: camera.y + deltaY });
+      cameraController.panBy(deltaX, deltaY, {
+        animate: cameraOptions?.animate === true,
+      });
     },
-    fitCamera() {
+    fitCamera(cameraOptions) {
       if (destroyed) return;
+      const animate = cameraOptions?.animate === true;
       const bounds = geometry.canvasBounds;
       if (!bounds) {
-        setCameraInternal({ x: 0, y: 0 });
+        cameraController.animateTo({ x: 0, y: 0 }, { animate });
         return;
       }
-      const vp = viewport();
-      const target = canvasCameraForRect(
+      cameraController.centerOnRect(
         {
           x: bounds.left,
           y: bounds.top,
           width: Math.max(0, bounds.right - bounds.left),
           height: Math.max(0, bounds.bottom - bounds.top),
         },
-        vp,
-        bounds,
+        { animate, content: bounds },
       );
-      setCameraInternal(target);
     },
-    revealLayer(layerId) {
+    revealLayer(layerId, cameraOptions) {
       if (destroyed) return;
-      const layer = findLayer(layerId);
-      if (!layer || !isLayerLive(layer)) return;
-      const vp = viewport();
-      const frame = canvasFrameForLayer(layer, vp.width, vp.height);
-      if (frame.width <= 0 || frame.height <= 0) return;
-      const view = camera;
-      const inside =
-        frame.x >= view.x - 0.5 &&
-        frame.y >= view.y - 0.5 &&
-        frame.x + frame.width <= view.x + vp.width + 0.5 &&
-        frame.y + frame.height <= view.y + vp.height + 0.5;
-      if (inside) return;
-      const target = canvasCameraForRect(frame, vp, geometry.canvasBounds);
-      setCameraInternal(target);
+      cameraController.focusLayer(layerId, { animate: cameraOptions?.animate === true });
     },
     getCanvasBounds() {
       const bounds = geometry.canvasBounds;
@@ -1830,6 +1756,7 @@ export function mountStage(
       if (destroyed) return;
       destroyed = true;
       cancelGestures();
+      cameraController.destroy();
       for (const entry of listeners) {
         entry.target.removeEventListener(entry.type, entry.handler, entry.capture);
       }

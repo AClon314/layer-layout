@@ -1,5 +1,22 @@
 /** @addonrpc/layer-layout DOM API. */
 export {
+  createCanvasCameraController,
+  type CanvasCameraAnimationSettings,
+  type CanvasCameraCenterOptions,
+  type CanvasCameraController,
+  type CanvasCameraControllerOptions,
+  type CanvasCameraEasing,
+  type CanvasCameraMoveOptions,
+} from "./camera.ts";
+export {
+  applyLayerFrameGeometry,
+  applyLayerShellState,
+  applyLayerWorldPosition,
+  type LayerFrameBounds,
+  type LayerShellStateOptions,
+  type ResolvedLayerShellState,
+} from "./layer-shell.ts";
+export {
   mountStage,
   type StageBackgroundContext,
   type StageControls,

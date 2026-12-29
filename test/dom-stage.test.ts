@@ -11,6 +11,7 @@ import {
   DENSITY_NAMES,
   STAGE_STYLES,
   THEME_NAMES,
+  createCanvasCameraController,
   ensureStageStyles,
   mountLayerManager,
   mountStackLayerManager,
@@ -1109,6 +1110,130 @@ describe("@addonrpc/layer-layout dom mountStage", () => {
         { type: "focusLayer", layerId: "L2" },
       ]);
       handle.destroy();
+    } finally {
+      env.restore();
+    }
+  });
+});
+
+describe("@addonrpc/layer-layout dom createCanvasCameraController", () => {
+  test("clamp, immediate moves, pan, transform writes and world coordinates", () => {
+    const env = setupEnv();
+    try {
+      const canvasSlot = env.doc.createElement("div");
+      env.container.appendChild(canvasSlot);
+      (
+        env.container as unknown as {
+          getBoundingClientRect?: () => { left: number; top: number };
+        }
+      ).getBoundingClientRect = () => ({ left: 10, top: 20 });
+      const changes: Array<{ x: number; y: number }> = [];
+      const controller = createCanvasCameraController({
+        canvasSlot: asElement<HTMLElement>(canvasSlot),
+        container: asElement<HTMLElement>(env.container),
+        getViewport: () => ({ width: 800, height: 600 }),
+        getCanvasBounds: () => ({ left: 100, top: 200, right: 900, bottom: 800 }),
+        onCameraChange: (camera) => changes.push(camera),
+      });
+      expect(controller.getCamera()).toEqual({ x: 0, y: 0 });
+      expect(controller.clampToBounds({ x: 5000, y: -5000 })).toEqual({ x: 900, y: -400 });
+      controller.setImmediate({ x: 5000, y: -5000 });
+      expect(controller.getCamera()).toEqual({ x: 900, y: -400 });
+      expect(canvasSlot.style.transform).toBe("translate3d(-900px, 400px, 0)");
+      expect(changes).toEqual([{ x: 900, y: -400 }]);
+
+      controller.setImmediate({ x: 0, y: 0 });
+      controller.panBy(50, 60, { animate: false });
+      expect(controller.getCamera()).toEqual({ x: 50, y: 60 });
+      controller.panBy(-5000, 5000, { animate: false });
+      expect(controller.getCamera()).toEqual({ x: -700, y: 800 });
+
+      controller.writeTransform(asElement<HTMLElement>(canvasSlot), true);
+      expect(canvasSlot.style.transform).toBe("none");
+      controller.writeTransform(asElement<HTMLElement>(canvasSlot), false);
+      expect(canvasSlot.style.transform).toBe("translate3d(700px, -800px, 0)");
+      expect(controller.toWorld(110, 220)).toEqual({ x: -600, y: 1000 });
+      controller.destroy();
+    } finally {
+      env.restore();
+    }
+  });
+
+  test("animateTo, cancelAnimation, centerOnRect, focusLayer and destroy", () => {
+    const env = setupEnv();
+    try {
+      const canvasSlot = env.doc.createElement("div");
+      env.container.appendChild(canvasSlot);
+      const frames: Array<(time: number) => void> = [];
+      const cancelled: number[] = [];
+      let nextId = 0;
+      let now = 0;
+      env.win.requestAnimationFrame = (callback: (time: number) => void): number => {
+        nextId += 1;
+        frames.push(callback);
+        return nextId;
+      };
+      env.win.cancelAnimationFrame = (id: number): void => {
+        cancelled.push(id);
+      };
+      const doc = createStackLayout({
+        layers: [
+          {
+            id: "L",
+            world: { x: 500, y: 400 },
+            root: { kind: "pane", id: "p1" },
+          },
+        ],
+      });
+      const changes: Array<{ x: number; y: number }> = [];
+      const controller = createCanvasCameraController({
+        canvasSlot: asElement<HTMLElement>(canvasSlot),
+        getViewport: () => ({ width: 800, height: 600 }),
+        getCanvasBounds: () => ({ left: 100, top: 200, right: 900, bottom: 800 }),
+        getLayer: (layerId) => doc.layers.find((layer) => layer.id === layerId) ?? null,
+        onCameraChange: (camera) => changes.push(camera),
+        clock: () => now,
+        getAnimationConfig: () => ({ enabled: true, duration: 100, easing: "linear" }),
+      });
+
+      controller.animateTo({ x: 150, y: 250 }, { animate: true });
+      expect(frames).toHaveLength(1);
+      frames.shift()!(50);
+      expect(controller.getCamera()).toEqual({ x: 75, y: 125 });
+      expect(frames).toHaveLength(1);
+      controller.cancelAnimation();
+      expect(cancelled).toEqual([2]);
+      frames.shift()!(100);
+      expect(controller.getCamera()).toEqual({ x: 75, y: 125 });
+
+      frames.length = 0;
+      now = 1000;
+      controller.animateTo({ x: 150, y: 250 }, { animate: true, duration: 100, easing: "linear" });
+      frames.shift()!(1100);
+      expect(controller.getCamera()).toEqual({ x: 150, y: 250 });
+      expect(frames).toHaveLength(0);
+
+      controller.centerOnRect(
+        { x: 300, y: 300, width: 200, height: 100 },
+        { animate: false },
+      );
+      expect(controller.getCamera()).toEqual({ x: 0, y: 50 });
+
+      controller.focusLayer("L", { animate: false });
+      expect(controller.getCamera()).toEqual({ x: 500, y: 400 });
+      controller.focusLayer("missing", { animate: false });
+      expect(controller.getCamera()).toEqual({ x: 500, y: 400 });
+
+      frames.length = 0;
+      controller.animateTo({ x: 0, y: 0 }, { animate: true });
+      expect(frames).toHaveLength(1);
+      controller.destroy();
+      expect(cancelled.length).toBeGreaterThan(0);
+      frames.shift()!(2000);
+      expect(controller.getCamera()).toEqual({ x: 500, y: 400 });
+      controller.setImmediate({ x: 10, y: 20 });
+      expect(controller.getCamera()).toEqual({ x: 500, y: 400 });
+      expect(changes.length).toBeGreaterThan(0);
     } finally {
       env.restore();
     }
