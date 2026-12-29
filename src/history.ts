@@ -80,7 +80,7 @@ export function createStackHistory(
   const isSkipped = (current: LayoutDoc, command: StackCommand): boolean =>
     isStackHistoryNeutralCommand(command) ||
     (!recordFocus && isStackFocusCommand(command)) ||
-    (!syncHidden && isStackHiddenCommand(current, command));
+    (!syncHidden && isStackHiddenCommand(current, command, nodeSpecs));
 
   const commit = (command: StackCommand, label?: string): boolean => {
     if (validateStackCommand(doc, command, nodeSpecs) !== null) return false;

@@ -83,12 +83,16 @@ export function isStackHistoryNeutralCommand(command: StackCommand): boolean {
   return command.type === "setUiPreferences";
 }
 
-function isNodeInHiddenScope(doc: LayoutDoc, nodeId: NodeId | null | undefined): boolean {
+function isNodeInHiddenScope(
+  doc: LayoutDoc,
+  nodeId: NodeId | null | undefined,
+  nodeSpecs?: NodeSpecMap,
+): boolean {
   if (!nodeId) return false;
   if (isHiddenId(nodeId)) return true;
-  const layer = layerOfNode(doc, nodeId);
+  const layer = layerOfNode(doc, nodeId, nodeSpecs);
   if (layer && isHiddenId(layer.id)) return true;
-  const path = pathOf(doc, nodeId);
+  const path = pathOf(doc, nodeId, nodeSpecs);
   for (let i = 0; i < path.length; i += 1) {
     const id = path[i]!;
     if (isHiddenId(id)) return true;
@@ -102,14 +106,23 @@ function isNodeInHiddenScope(doc: LayoutDoc, nodeId: NodeId | null | undefined):
   return false;
 }
 
-function isHiddenStackItem(doc: LayoutDoc, stackId: NodeId, itemId: LayerId): boolean {
-  if (isHiddenId(itemId) || isNodeInHiddenScope(doc, stackId)) return true;
+function isHiddenStackItem(
+  doc: LayoutDoc,
+  stackId: NodeId,
+  itemId: LayerId,
+  nodeSpecs?: NodeSpecMap,
+): boolean {
+  if (isHiddenId(itemId) || isNodeInHiddenScope(doc, stackId, nodeSpecs)) return true;
   const stack = getStack(doc, stackId);
   const item = stack?.items.find((entry) => entry.id === itemId);
   return item ? isHiddenId(item.nodeId) : false;
 }
 
-export function isStackHiddenCommand(doc: LayoutDoc, command: StackCommand): boolean {
+export function isStackHiddenCommand(
+  doc: LayoutDoc,
+  command: StackCommand,
+  nodeSpecs?: NodeSpecMap,
+): boolean {
   switch (command.type) {
     case "resetLayout":
     case "setUiPreferences":
@@ -143,21 +156,24 @@ export function isStackHiddenCommand(doc: LayoutDoc, command: StackCommand): boo
       return root.items.every((item) => isHiddenId(item.id));
     }
     case "insertStack":
-      return isHiddenId(command.stack?.id) || isNodeInHiddenScope(doc, command.parentId);
+      return (
+        isHiddenId(command.stack?.id) ||
+        isNodeInHiddenScope(doc, command.parentId, nodeSpecs)
+      );
     case "removeStack":
-      return isNodeInHiddenScope(doc, command.stackId);
+      return isNodeInHiddenScope(doc, command.stackId, nodeSpecs);
     case "insertStackItem":
       return (
         isHiddenId(command.item?.id) ||
         isHiddenId(command.item?.nodeId) ||
-        isNodeInHiddenScope(doc, command.stackId)
+        isNodeInHiddenScope(doc, command.stackId, nodeSpecs)
       );
     case "removeStackItem":
     case "moveStackItem":
     case "setStackItem":
-      return isHiddenStackItem(doc, command.stackId, command.itemId);
+      return isHiddenStackItem(doc, command.stackId, command.itemId, nodeSpecs);
     case "focusPane":
-      return isNodeInHiddenScope(doc, command.paneId);
+      return isNodeInHiddenScope(doc, command.paneId, nodeSpecs);
   }
 }
 
