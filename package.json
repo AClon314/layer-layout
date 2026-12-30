@@ -22,6 +22,14 @@
       "import": "./dist/canvas.js",
       "default": "./dist/canvas.js"
     },
+    "./rpc": {
+      "source": "./src/rpc.ts",
+      "types": "./dist/rpc.d.ts",
+      "bun": "./src/rpc.ts",
+      "development": "./src/rpc.ts",
+      "import": "./dist/rpc.js",
+      "default": "./dist/rpc.js"
+    },
     "./move": {
       "source": "./src/move.ts",
       "types": "./dist/move.d.ts",
